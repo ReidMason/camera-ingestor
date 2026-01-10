@@ -29,10 +29,6 @@ type Media struct {
 	Path Filepath
 }
 
-func (m *Media) FullFilepath() Filepath {
-	return filepath.Join(m.Path, m.Name)
-}
-
 type Move struct {
 	Source      Filepath
 	Destination Filepath
@@ -154,11 +150,13 @@ func copyVideos(videoFiles []Media) {
 }
 
 func main() {
+	log.Print("Starting camera import")
 	photoSourcePath := filepath.Join(SD_CARD_PATH, PHOTO_SOURCE_FOLDER)
 	videoSourcePath := filepath.Join(SD_CARD_PATH, VIDEO_SOURCE_FOLDER)
 
 	createRequiredDirectories()
 
+	log.Print("Collecting photo files")
 	photoFiles, err := collectPhotos(photoSourcePath)
 	if err != nil {
 		log.Fatal("Failed to find photos", err)
@@ -171,32 +169,36 @@ func main() {
 		destinationPath := ""
 		if hasExtension(photoFile.Name, RAW_PHOTO_EXTENSIONS) {
 			destinationPath = filepath.Join(OUTPUT_PATH, RAW_PHOTO_DESTINATION_FOLDER, photoFile.Name)
-			rawPhotos = append(rawPhotos, Move{Source: photoFile.FullFilepath(), Destination: destinationPath})
+			rawPhotos = append(rawPhotos, Move{Source: photoFile.Path, Destination: destinationPath})
 		} else if hasExtension(photoFile.Name, JPEG_PHOTO_EXTENSIONS) {
 			destinationPath = filepath.Join(OUTPUT_PATH, JPEG_PHOTO_DESTINATION_FOLDER, photoFile.Name)
-			jpegPhotos = append(jpegPhotos, Move{Source: photoFile.FullFilepath(), Destination: destinationPath})
+			jpegPhotos = append(jpegPhotos, Move{Source: photoFile.Path, Destination: destinationPath})
 		} else {
 			continue
 		}
 	}
 
 	numRawPhotos := len(rawPhotos)
-	if numRawPhotos == 0 {
+	if numRawPhotos > 0 {
 		log.Printf("Copying %d raw photos...", numRawPhotos)
 		copyFiles(rawPhotos)
 	}
 
 	numJpegPhotos := len(jpegPhotos)
-	if numJpegPhotos == 0 {
+	if numJpegPhotos > 0 {
 		log.Printf("Copying %d jpeg photos...", numJpegPhotos)
 		copyFiles(jpegPhotos)
 	}
 
+	log.Print("Collecting video files")
 	videoFiles, err := collectVideos(videoSourcePath)
 	if err != nil {
 		log.Fatal("Failed to find videos", err)
 	}
 
-	log.Printf("Copying %d videos...", len(videoFiles))
-	copyVideos(videoFiles)
+	numVideoFiles := len(videoFiles)
+	if numVideoFiles > 0 {
+		log.Printf("Copying %d videos...", len(videoFiles))
+		copyVideos(videoFiles)
+	}
 }
