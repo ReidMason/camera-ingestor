@@ -18,17 +18,26 @@ const JPEG_PHOTO_DESTINATION_FOLDER = "photos/jpeg"
 const RAW_PHOTO_DESTINATION_FOLDER = "photos/raw"
 const VIDEO_DESTINATION_FOLDER = "videos"
 
-// Supported file extensions (case-insensitive)
 var RAW_PHOTO_EXTENSIONS = []string{".ARW", ".CR2", ".NEF", ".DNG", ".RAF"}
 var JPEG_PHOTO_EXTENSIONS = []string{".JPG", ".JPEG"}
 var VIDEO_EXTENSIONS = []string{".MP4", ".MOV", ".AVI"}
 
+type Filepath = string
+
 type Media struct {
 	Name string
-	Path string
+	Path Filepath
 }
 
-// hasExtension checks if a file has one of the given extensions (case-insensitive)
+func (m *Media) FullFilepath() Filepath {
+	return filepath.Join(m.Path, m.Name)
+}
+
+type Move struct {
+	Source      Filepath
+	Destination Filepath
+}
+
 func hasExtension(filename string, extensions []string) bool {
 	ext := strings.ToUpper(filepath.Ext(filename))
 	for _, validExt := range extensions {
@@ -37,6 +46,20 @@ func hasExtension(filename string, extensions []string) bool {
 		}
 	}
 	return false
+}
+
+func copyFiles(files []Move) {
+	for i, file := range files {
+		if _, err := os.Stat(file.Destination); err == nil {
+			log.Printf("Skipping %d/%d (already exists)", i+1, len(files))
+			continue
+		}
+
+		err := copyFile(file.Source, file.Destination)
+		if err != nil {
+			log.Printf("Error copying file from '%s' to '%s'", file.Source, file.Destination)
+		}
+	}
 }
 
 func copyFile(src, dst string) error {
@@ -72,8 +95,8 @@ func createRequiredDirectories() {
 	os.MkdirAll(filepath.Join(OUTPUT_PATH, VIDEO_DESTINATION_FOLDER), 0755)
 }
 
-func collectPhotos(photoSourcePath string) ([]string, error) {
-	var photoFiles []string
+func collectPhotos(photoSourcePath string) ([]Media, error) {
+	var photoFiles []Media
 	err := filepath.WalkDir(photoSourcePath, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -83,40 +106,13 @@ func collectPhotos(photoSourcePath string) ([]string, error) {
 		}
 
 		if hasExtension(d.Name(), RAW_PHOTO_EXTENSIONS) || hasExtension(d.Name(), JPEG_PHOTO_EXTENSIONS) {
-			photoFiles = append(photoFiles, path)
+			photoFiles = append(photoFiles, Media{Name: d.Name(), Path: path})
 		}
+
 		return nil
 	})
 
 	return photoFiles, err
-}
-
-func copyPhotos(photoFiles []string) {
-	for i, filePath := range photoFiles {
-		fileName := filepath.Base(filePath)
-
-		destinationPath := ""
-		if hasExtension(fileName, RAW_PHOTO_EXTENSIONS) {
-			destinationPath = filepath.Join(OUTPUT_PATH, RAW_PHOTO_DESTINATION_FOLDER, fileName)
-		} else if hasExtension(fileName, JPEG_PHOTO_EXTENSIONS) {
-			destinationPath = filepath.Join(OUTPUT_PATH, JPEG_PHOTO_DESTINATION_FOLDER, fileName)
-		} else {
-			continue
-		}
-
-		// Check if file already exists in destination
-		if _, err := os.Stat(destinationPath); err == nil {
-			log.Printf("Skipping %d/%d (already exists): %s", i+1, len(photoFiles), fileName)
-			continue
-		}
-
-		log.Printf("Copying %d/%d: %s", i+1, len(photoFiles), fileName)
-		err := copyFile(filePath, destinationPath)
-		if err != nil {
-			log.Println("Error copying file", err)
-			continue
-		}
-	}
 }
 
 func collectVideos(videoSourcePath string) ([]Media, error) {
@@ -141,7 +137,6 @@ func collectVideos(videoSourcePath string) ([]Media, error) {
 
 func copyVideos(videoFiles []Media) {
 	for i, file := range videoFiles {
-		// Check if file already exists in destination
 		destinationPath := filepath.Join(OUTPUT_PATH, VIDEO_DESTINATION_FOLDER, file.Name)
 
 		if _, err := os.Stat(destinationPath); err == nil {
@@ -164,14 +159,38 @@ func main() {
 
 	createRequiredDirectories()
 
-	// Collect all photo files recursively
 	photoFiles, err := collectPhotos(photoSourcePath)
 	if err != nil {
 		log.Fatal("Failed to find photos", err)
 	}
 
-	log.Printf("Copying %d photos...", len(photoFiles))
-	copyPhotos(photoFiles)
+	rawPhotos := make([]Move, 0)
+	jpegPhotos := make([]Move, 0)
+
+	for _, photoFile := range photoFiles {
+		destinationPath := ""
+		if hasExtension(photoFile.Name, RAW_PHOTO_EXTENSIONS) {
+			destinationPath = filepath.Join(OUTPUT_PATH, RAW_PHOTO_DESTINATION_FOLDER, photoFile.Name)
+			rawPhotos = append(rawPhotos, Move{Source: photoFile.FullFilepath(), Destination: destinationPath})
+		} else if hasExtension(photoFile.Name, JPEG_PHOTO_EXTENSIONS) {
+			destinationPath = filepath.Join(OUTPUT_PATH, JPEG_PHOTO_DESTINATION_FOLDER, photoFile.Name)
+			jpegPhotos = append(jpegPhotos, Move{Source: photoFile.FullFilepath(), Destination: destinationPath})
+		} else {
+			continue
+		}
+	}
+
+	numRawPhotos := len(rawPhotos)
+	if numRawPhotos == 0 {
+		log.Printf("Copying %d raw photos...", numRawPhotos)
+		copyFiles(rawPhotos)
+	}
+
+	numJpegPhotos := len(jpegPhotos)
+	if numJpegPhotos == 0 {
+		log.Printf("Copying %d jpeg photos...", numJpegPhotos)
+		copyFiles(jpegPhotos)
+	}
 
 	videoFiles, err := collectVideos(videoSourcePath)
 	if err != nil {
