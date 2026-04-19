@@ -51,6 +51,7 @@ func copyFiles(files []Move) {
 			continue
 		}
 
+		log.Printf("Copying %d/%d", i+1, len(files))
 		err := copyFile(file.Source, file.Destination)
 		if err != nil {
 			log.Printf("Error copying file from '%s' to '%s'", file.Source, file.Destination)
